@@ -661,9 +661,10 @@ pub fn load_config_from_paths(
     // Explicit path: merge with defaults (not hollow)
     if let Some(p) = explicit_path {
         merge_toml_file(&mut base, p)?;
-        return base
+        let config = base
             .try_into::<Config>()
-            .with_context(|| format!("Error parsing {}", p.display()));
+            .with_context(|| format!("Error parsing {}", p.display()))?;
+        return checked(config);
     }
 
     // Layer 2: user config (~/.config/lok/lok.toml)
@@ -677,8 +678,19 @@ pub fn load_config_from_paths(
     merge_project_file(&mut base, &project_config_path)?;
 
     // Deserialize merged TOML into Config (deny_unknown_fields applied here)
-    base.try_into::<Config>()
-        .context("Failed to deserialize merged config")
+    let config = base
+        .try_into::<Config>()
+        .context("Failed to deserialize merged config")?;
+    checked(config)
+}
+
+/// Reject values that only fail later, where a caller may turn the error into a
+/// skipped backend.
+fn checked(config: Config) -> Result<Config> {
+    if let Some(claude) = config.backends.get("claude") {
+        crate::backend::check_claude_args(&claude.args)?;
+    }
+    Ok(config)
 }
 
 pub fn load_config(path: Option<&Path>) -> Result<Config> {
@@ -1353,5 +1365,22 @@ timeout = 999
         assert_eq!(codex.timeout, Some(Duration::from_secs(90)));
         assert_eq!(codex.skip_lines, 2);
         assert_eq!(codex.command.as_deref(), Some("codex"));
+    }
+
+    #[test]
+    fn test_load_rejects_claude_args_that_undo_the_tool_restriction() {
+        let cwd = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let user = home.path().join(".config/lok/lok.toml");
+        std::fs::create_dir_all(user.parent().unwrap()).unwrap();
+        std::fs::write(&user, "[backends.claude]\nargs = [\"--tools=Bash\"]\n").unwrap();
+
+        for explicit in [None, Some(user.as_path())] {
+            let err = load_config_from_paths(cwd.path(), Some(home.path()), explicit)
+                .expect_err("reserved arg must stop the load")
+                .to_string();
+            assert!(err.contains("backends.claude.args"), "{err}");
+            assert!(err.contains("`tools`"), "{err}");
+        }
     }
 }

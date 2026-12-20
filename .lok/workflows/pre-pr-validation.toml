@@ -29,6 +29,29 @@ echo "codex=$CODEX_OK"
 # Don't fail the gate here - downstream reviewers gate individually via `when`.
 '''
 
+# The claude steps have no Bash, so hand them the diff as a file. A file has no
+# argument size limit, unlike the prompt.
+[[steps]]
+name = "diff"
+timeout = "60s"
+shell = '''
+set -e
+mkdir -p .lok/local
+rm -f .lok/local/pre-pr.diff
+git diff main...HEAD > .lok/local/pre-pr.diff.tmp
+mv .lok/local/pre-pr.diff.tmp .lok/local/pre-pr.diff
+# An empty diff means there is nothing to review.
+test -s .lok/local/pre-pr.diff
+echo "wrote .lok/local/pre-pr.diff"
+'''
+
+# Stops the run when the diff step fails. The later steps cannot: a step with
+# min_deps_success or continue_on_error goes on past a failed dependency.
+[[steps]]
+name = "diff_ok"
+depends_on = ["diff"]
+shell = "true"
+
 # Step 2: Codex pre-PR review
 [[steps]]
 name = "codex_review"
@@ -90,7 +113,7 @@ backend = "claude"
 timeout = "10m"
 retries = 2
 continue_on_error = true
-depends_on = ["codex_review"]
+depends_on = ["codex_review", "diff"]
 min_deps_success = 0
 when = "not steps.codex_review.success or 'REVIEW_FAILED' in steps.codex_review.output"
 prompt = """
@@ -99,7 +122,7 @@ The Codex reviewer failed. You are the fallback pre-PR validator for **lok** - a
 Read these files:
 1. {{ arg.1 }} - the design doc
 2. {{ arg.2 }} - the implementation plan
-3. The git diff: run `git diff main...HEAD`
+3. `.lok/local/pre-pr.diff` - the output of `git diff main...HEAD`. If one read does not return all of it, read on with offset and limit
 
 PROJECT CONTEXT:
 - Task: {{ arg.3 }}
@@ -131,7 +154,7 @@ OUTPUT FORMAT:
 name = "synthesis"
 backend = "claude"
 retries = 3
-depends_on = ["codex_review", "claude_fallback"]
+depends_on = ["codex_review", "claude_fallback", "diff"]
 min_deps_success = 0
 when = "steps.codex_review.success or steps.claude_fallback.success"
 prompt = """
@@ -148,7 +171,7 @@ CLAUDE FALLBACK:
 Read these for grounding:
 - {{ arg.1 }} (design doc)
 - {{ arg.2 }} (implementation plan)
-- `git diff main...HEAD`
+- `.lok/local/pre-pr.diff` (the output of `git diff main...HEAD`; read all of it, in parts if needed)
 
 INSTRUCTIONS:
 

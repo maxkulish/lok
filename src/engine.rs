@@ -2291,3 +2291,66 @@ mod tests {
         clear_health_cache();
     }
 }
+
+/// A fake `claude` binary that records the flags of every query.
+#[cfg(test)]
+pub(crate) mod mock_claude {
+    use crate::config::Config;
+
+    /// The running mock. Keep it alive for the whole test: it holds the lock
+    /// that stops other tests from clearing the health cache.
+    pub(crate) struct Mock {
+        log: tempfile::TempDir,
+        _bin: tempfile::TempPath,
+        _guard: super::TestLockGuard,
+    }
+
+    impl Mock {
+        /// The `--tools` value of each recorded query, in call order.
+        pub(crate) fn tools_seen(&self) -> Vec<String> {
+            std::fs::read_to_string(self.log.path().join("argv.log"))
+                .unwrap_or_default()
+                .lines()
+                .map(|line| {
+                    line.split_once("<--tools><")
+                        .and_then(|(_, rest)| rest.split_once('>'))
+                        .map_or_else(|| "absent".to_string(), |(value, _)| value.to_string())
+                })
+                .collect()
+        }
+    }
+
+    /// Returns the mock and a config whose only backend is that mock, already
+    /// warmed up so that steps see it as available.
+    pub(crate) async fn config() -> (Mock, Config) {
+        let guard = super::acquire_test_lock().await;
+        let log = tempfile::tempdir().expect("tempdir");
+        let script = format!(
+            r#"#!/bin/sh
+case "$1" in
+  --version) echo "1.0.0"; exit 0 ;;
+  --help) echo "--output-format json"; exit 0 ;;
+esac
+line=""
+for a in "$@"; do [ "$a" = "--" ] && break; line="$line<$a>"; done
+printf '%s\n' "$line" >> '{}'
+printf 'AGENT: one | do it\n'
+"#,
+            log.path().join("argv.log").display()
+        );
+        let bin = super::write_exec_script(script.as_bytes());
+        let mut config = Config::default();
+        config.backends.retain(|name, _| name == "claude");
+        config.backends.get_mut("claude").unwrap().command =
+            Some(bin.to_string_lossy().into_owned());
+        super::Engine::warmup_backends(&config)
+            .await
+            .expect("warmup");
+        let mock = Mock {
+            log,
+            _bin: bin,
+            _guard: guard,
+        };
+        (mock, config)
+    }
+}

@@ -540,6 +540,35 @@ The protection covers config keys only. A project's `.lok/workflows/<name>.toml`
 is still found before your global workflows, so only run workflows by name in
 repositories you trust.
 
+### Tools for `claude` steps
+
+lok runs the `claude` CLI in your worktree, often on text that another model
+wrote. By default that `claude` gets `Read`, `Grep` and `Glob` only, so it
+cannot edit files or run commands, and it gets no MCP tools. A workflow step
+that needs more names the built-in tools:
+
+```toml
+[[steps]]
+name = "draft"
+backend = "claude"
+tools = ["Read", "Grep", "Glob", "Write"]
+prompt = "Write the design to docs/design.md"
+```
+
+- `tools = []` gives no tools, and `tools = ["default"]` gives every built-in tool.
+- Output validators, and consensus synthesis in workflow steps, always run
+  without tools. The agents of `lok spawn` get every built-in tool, because their job is to build.
+- lok passes `--strict-mcp-config`, so its `claude` calls get no MCP tools.
+- `apply_edits = true` is separate from `tools`: lok applies the edits itself.
+- `tools` makes a tool available. Your Claude Code permission settings still
+  decide whether a call runs, and your hooks still run.
+- Read access is enough to copy the content of a readable file into an answer.
+  Keep that in mind when a step reads text from people you do not trust.
+- `backends.claude.args` in the user config are passed to the CLI. `--tools`,
+  `--mcp-config` and `--` are rejected.
+- The `claude` CLI must know `--tools` and `--strict-mcp-config`. An older lok
+  ignores the `tools` field without a message.
+
 ### Command Wrapper (NixOS/Docker)
 
 If you use isolated environments, shell commands in workflows may fail due to
