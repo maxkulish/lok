@@ -282,8 +282,12 @@ AGENT: frontend | Build the UI"#,
                         shared_context, task.name, task.description
                     );
 
-                    let ctx =
-                        backend::step_context_for_backend(&prompt, &cwd, &config, backend.name());
+                    // Agents are here to build, so they keep every tool.
+                    let all_tools = ["default".to_string()];
+                    let ctx = backend::StepContext {
+                        tools: Some(&all_tools),
+                        ..backend::step_context_for_backend(&prompt, &cwd, &config, backend.name())
+                    };
 
                     match backend.query(ctx).await {
                         Ok(query_output) => AgentResult {
@@ -380,5 +384,23 @@ AGENT: frontend | Build the UI"#,
         let summary = self.summarize(&results);
 
         Ok(summary)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::mock_claude;
+
+    #[tokio::test]
+    async fn test_agent_calls_get_all_tools_and_planning_keeps_the_default() {
+        let (mock, config) = mock_claude::config().await;
+        let cwd = tempfile::tempdir().expect("cwd");
+        let spawn = Spawn::new(&config, cwd.path()).await.expect("spawn");
+
+        let tasks = spawn.plan_with_backend("task").await.expect("plan");
+        spawn.execute(tasks, "ctx").await.expect("execute");
+
+        assert_eq!(mock.tools_seen(), ["Read,Grep,Glob", "default"]);
     }
 }

@@ -30,8 +30,34 @@ pub(crate) enum ClaudeMode {
     /// Use Claude CLI (`claude -p`)
     Cli {
         command: String,
+        /// Extra flags from the user config, checked by [`check_claude_args`].
+        args: Vec<String>,
         model: Option<String>,
     },
+}
+
+/// Tools a `claude` query may use when the caller names none. Read-only, so
+/// that a model acting on text it was given cannot change the worktree.
+const DEFAULT_TOOLS: &str = "Read,Grep,Glob";
+
+/// Refuse `backends.claude.args` entries that would undo lok's tool restriction.
+///
+/// # Errors
+/// Returns an error naming the first entry that sets the tool list or adds MCP
+/// servers, or that would end option parsing before the prompt.
+pub fn check_claude_args(args: &[String]) -> Result<()> {
+    let reserved = args.iter().find(|arg| {
+        let flag = arg.split_once('=').map_or(arg.as_str(), |(flag, _)| flag);
+        matches!(flag, "--" | "--tools" | "--mcp-config")
+    });
+    if let Some(arg) = reserved {
+        anyhow::bail!(
+            "backends.claude.args cannot contain `{}`: lok controls which tools `claude` gets. \
+             Remove it, and set the `tools` field on the workflow step that needs them.",
+            arg.escape_debug()
+        );
+    }
+    Ok(())
 }
 
 /// Anthropic Claude, reached either through the Messages API or the
@@ -79,9 +105,11 @@ impl ClaudeBackend {
         // Check if we have a command configured (CLI mode) or API key (API mode)
         if let Some(ref cmd) = config.command {
             // CLI mode - use claude command
+            check_claude_args(&config.args)?;
             Ok(Self {
                 mode: ClaudeMode::Cli {
                     command: cmd.clone(),
+                    args: config.args.clone(),
                     model: config.model.clone(),
                 },
                 key: None,
@@ -232,14 +260,16 @@ impl ClaudeBackend {
 
     async fn query_cli(
         &self,
-        prompt: &str,
-        cwd: &Path,
-        model_override: Option<&str>,
+        ctx: super::StepContext<'_>,
     ) -> std::result::Result<super::QueryOutput, BackendError> {
         let start = Instant::now();
 
-        let (command, default_model) = match &self.mode {
-            ClaudeMode::Cli { command, model } => (command, model),
+        let (command, args, default_model) = match &self.mode {
+            ClaudeMode::Cli {
+                command,
+                args,
+                model,
+            } => (command, args, model),
             ClaudeMode::Api { .. } => {
                 return Err(BackendError::Config {
                     message: "CLI mode required for this operation".to_string(),
@@ -247,13 +277,24 @@ impl ClaudeBackend {
             }
         };
 
-        let effective_model = model_override
+        let effective_model = ctx
+            .model
             .filter(|m| !m.is_empty())
             .map(String::from)
             .or_else(|| default_model.clone());
 
+        let tools = ctx
+            .tools
+            .map_or_else(|| DEFAULT_TOOLS.to_string(), |tools| tools.join(","));
+
+        // The safety flags come before the configured ones, so that a flag in
+        // `args` still waiting for its value cannot consume them.
         let mut cmd = Command::new(command);
         cmd.arg("-p") // print mode
+            .arg("--tools") // limits built-in tools only
+            .arg(tools)
+            .arg("--strict-mcp-config") // and this drops every MCP tool
+            .args(args)
             .arg("--output-format")
             .arg("text");
 
@@ -262,8 +303,8 @@ impl ClaudeBackend {
         }
 
         cmd.arg("--") // Prevent prompt from being interpreted as flags
-            .arg(prompt)
-            .current_dir(cwd)
+            .arg(ctx.prompt)
+            .current_dir(ctx.cwd)
             .kill_on_drop(true)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -332,7 +373,7 @@ impl super::Backend for ClaudeBackend {
                 self.query_api("You are a helpful assistant.", ctx.prompt, ctx.model)
                     .await
             }
-            ClaudeMode::Cli { .. } => self.query_cli(ctx.prompt, ctx.cwd, ctx.model).await,
+            ClaudeMode::Cli { .. } => self.query_cli(ctx).await,
         }
     }
 
@@ -684,6 +725,7 @@ esac\n",
         let backend = ClaudeBackend {
             mode: ClaudeMode::Cli {
                 command: "claude".into(),
+                args: vec![],
                 model: None,
             },
             key: None,
@@ -711,6 +753,7 @@ esac\n",
         let backend = ClaudeBackend {
             mode: ClaudeMode::Cli {
                 command: "claude".into(),
+                args: vec![],
                 model: None,
             },
             key: None,
@@ -730,6 +773,7 @@ esac\n",
         let backend = ClaudeBackend {
             mode: ClaudeMode::Cli {
                 command: "claude-nonexistent-xyz".into(),
+                args: vec![],
                 model: None,
             },
             key: None,
@@ -769,5 +813,102 @@ esac\n",
     #[test]
     fn test_parse_semver_line_empty() {
         assert_eq!(parse_semver_line(""), None);
+    }
+
+    // --- CLI argv tests ---
+
+    /// Runs one query against a mock `claude` and returns its argv.
+    async fn argv_of(args: &[&str], tools: Option<&[String]>, model: Option<&str>) -> Vec<String> {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let bin = crate::backend::write_exec_script(b"#!/bin/sh\nprintf '%s\\n' \"$@\"\n");
+        let backend = ClaudeBackend::new(&BackendConfig {
+            command: Some(bin.to_string_lossy().into_owned()),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            ..BackendConfig::default()
+        })
+        .expect("backend");
+        let ctx = crate::backend::StepContext {
+            tools,
+            ..crate::backend::StepContext::from_prompt("-prompt", dir.path(), model)
+        };
+        let out = crate::backend::Backend::query(&backend, ctx)
+            .await
+            .expect("query");
+        out.stdout.split('\n').map(String::from).collect()
+    }
+
+    fn strings(values: &[&str]) -> Vec<String> {
+        values.iter().map(|v| v.to_string()).collect()
+    }
+
+    #[tokio::test]
+    async fn test_cli_argv_restricts_tools_by_default() {
+        assert_eq!(
+            argv_of(&[], None, None).await,
+            [
+                "-p",
+                "--tools",
+                "Read,Grep,Glob",
+                "--strict-mcp-config",
+                "--output-format",
+                "text",
+                "--",
+                "-prompt"
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn test_cli_argv_passes_requested_tools() {
+        for (tools, value) in [
+            (strings(&["Bash"]), "Bash"),
+            (strings(&["Read", "Write"]), "Read,Write"),
+            (strings(&[]), ""),
+            (strings(&["default"]), "default"),
+        ] {
+            let argv = argv_of(&[], Some(&tools), None).await;
+            assert_eq!(argv[1..3], ["--tools", value], "{tools:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn test_cli_argv_config_args_cannot_swallow_safety_flags_or_prompt() {
+        let argv = argv_of(&["--effort"], None, Some("haiku")).await;
+        assert_eq!(
+            argv[3..],
+            [
+                "--strict-mcp-config",
+                "--effort",
+                "--output-format",
+                "text",
+                "--model",
+                "haiku",
+                "--",
+                "-prompt"
+            ]
+        );
+    }
+
+    #[test]
+    fn test_new_rejects_args_that_undo_the_tool_restriction() {
+        for arg in [
+            "--tools",
+            "--tools=Bash",
+            "--mcp-config",
+            "--mcp-config=x.json",
+            "--",
+        ] {
+            let err = ClaudeBackend::new(&BackendConfig {
+                command: Some("claude".into()),
+                args: strings(&["--verbose", arg]),
+                ..BackendConfig::default()
+            })
+            .map(|_| ())
+            .expect_err(arg)
+            .to_string();
+            assert!(err.contains("backends.claude.args"), "{err}");
+            assert!(err.contains(&format!("`{arg}`")), "{err}");
+            assert!(err.contains("`tools`"), "{err}");
+        }
     }
 }

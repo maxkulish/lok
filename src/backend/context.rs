@@ -24,6 +24,9 @@ pub struct StepContext<'a> {
     /// Backends that map to a sandbox flag use this to default to `WorkspaceWrite`
     /// when `sandbox` is `None`. Backends that ignore `sandbox` ignore this field too.
     pub apply_edits: bool,
+    /// Built-in tools the backend may use, by name. `None` = the backend's
+    /// default; an empty slice = no tools. Only the Claude CLI reads it.
+    pub tools: Option<&'a [String]>,
     /// JSON Schema for structured output (FR-22). None = text mode.
     pub schema: Option<&'a Value>,
     /// Per-step options bag (temperature, top_p, etc.) (FR-24).
@@ -57,6 +60,7 @@ impl<'a> StepContext<'a> {
             cwd,
             sandbox: None,
             apply_edits: false,
+            tools: None,
             schema: None,
             options: None,
             timeout: None,
@@ -209,6 +213,7 @@ mod tests {
             cwd,
             sandbox: None,
             apply_edits: false,
+            tools: None,
             schema: None,
             options: None,
             timeout: None,

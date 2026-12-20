@@ -239,6 +239,10 @@ sandbox = "read-only"              # "read-only" | "workspace-write" | "danger-f
                                    # Maps to Codex `-s` / Gemini `--agent` (opencode)
                                    # If omitted with apply_edits=true, defaults to "workspace-write"
 
+# --- Tools (claude CLI only) ---
+tools = ["Read", "Edit"]           # Built-in tools. Default: Read, Grep, Glob. [] = none,
+                                   # ["default"] = all. See "Tools for `claude` steps" in the README
+
 # --- Edit workflow ---
 apply_edits = true                 # Parse JSON edits from LLM output and apply to files
 verify = "cargo test"              # Shell command to verify edits

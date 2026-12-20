@@ -60,6 +60,8 @@ sed \
 [[steps]]
 name = "draft"
 backend = "claude"
+# The draft writes the design file, which lok's read-only default does not allow.
+tools = ["Read", "Grep", "Glob", "Write"]
 timeout = 900000
 retries = 1
 continue_on_error = false

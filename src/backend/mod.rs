@@ -22,7 +22,7 @@ pub use config::{BackendConfig, RetryDefaults};
 #[cfg(feature = "bedrock")]
 #[allow(unused_imports)]
 pub use bedrock::BedrockBackend;
-pub use claude::ClaudeBackend;
+pub use claude::{check_claude_args, ClaudeBackend};
 pub use codex::CodexBackend;
 #[allow(unused_imports)]
 pub use context::{HealthStatus, Message, ModelInfo, Role, SandboxMode, StepContext, StepOptions};

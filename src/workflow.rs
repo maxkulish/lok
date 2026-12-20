@@ -90,6 +90,13 @@ pub enum WorkflowError {
         min: u64,
     },
 
+    #[error("Workflow '{workflow}': step '{step}' has invalid tools: {reason}\n  hint: name built-in tools, e.g. tools = [\"Bash\", \"Read\"], [] for none, or [\"default\"] for all")]
+    InvalidTools {
+        workflow: String,
+        step: String,
+        reason: String,
+    },
+
     #[error("Workflow '{workflow}': step '{step}' requests {backend} model '{model}' which is not present in HealthStatus.models\n  remediation hint: ollama pull {model}")]
     UnknownModel {
         workflow: String,
@@ -203,6 +210,13 @@ impl Workflow {
     /// Validate workflow configuration at load time
     pub fn validate(&self) -> Result<(), WorkflowError> {
         for step in &self.steps {
+            if let Some(reason) = step.tools.as_deref().and_then(invalid_tools_reason) {
+                return Err(WorkflowError::InvalidTools {
+                    workflow: self.name.clone(),
+                    step: step.name.clone(),
+                    reason,
+                });
+            }
             if let Some(min) = step.min_deps_success {
                 let deps_count = step.depends_on.len();
                 if min > deps_count {
@@ -281,6 +295,19 @@ impl Workflow {
     }
 }
 
+/// Why `tools` cannot be passed to the CLI as one list, if it cannot. Unknown
+/// names are allowed: the installed `claude` decides which tools exist.
+fn invalid_tools_reason(tools: &[String]) -> Option<String> {
+    if let Some(name) = tools
+        .iter()
+        .find(|name| name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric()))
+    {
+        return Some(format!("{name:?} is not a tool name"));
+    }
+    (tools.len() > 1 && tools.iter().any(|name| name == "default"))
+        .then(|| "\"default\" already means every tool, so it must be the only entry".to_string())
+}
+
 /// Build a `StepContext` from a `Step` and configuration.
 ///
 /// Resolves the effective timeout via the three-layer priority
@@ -300,6 +327,7 @@ fn step_context<'a>(
     backend::StepContext {
         sandbox: step.sandbox,
         apply_edits: step.apply_edits,
+        tools: step.tools.as_deref(),
         timeout,
         ..backend::StepContext::from_prompt(prompt, cwd, step.model.as_deref())
     }
@@ -377,6 +405,10 @@ pub struct Step {
     /// Parse JSON edits from output and apply them to files
     #[serde(default)]
     pub apply_edits: bool,
+    /// Built-in tools a `claude` step may use, for example `["Bash"]`.
+    /// Unset = lok's read-only default, `[]` = none, `["default"]` = all.
+    #[serde(default)]
+    pub tools: Option<Vec<String>>,
     /// Shell command to run after edits to verify they work
     #[serde(default)]
     pub verify: Option<String>,
@@ -922,7 +954,9 @@ async fn run_llm_validation(
     };
 
     let model_override = validate_config.model.as_deref();
+    // The validator reads another model's text, so it gets no tools at all.
     let ctx = backend::StepContext {
+        tools: Some(&[]),
         timeout: validate_config
             .timeout_ms
             .map(std::time::Duration::from_millis),
@@ -1225,6 +1259,7 @@ struct WorkflowEditRequester {
     fix_retries: u32,
     sandbox: Option<crate::backend::SandboxMode>,
     apply_edits: bool,
+    tools: Option<Vec<String>>,
     captures: std::sync::Mutex<EditRequesterCaptures>,
 }
 
@@ -1239,6 +1274,7 @@ impl WorkflowEditRequester {
         fix_retries: u32,
         sandbox: Option<crate::backend::SandboxMode>,
         apply_edits: bool,
+        tools: Option<Vec<String>>,
     ) -> Self {
         Self {
             backend,
@@ -1249,6 +1285,7 @@ impl WorkflowEditRequester {
             fix_retries,
             sandbox,
             apply_edits,
+            tools,
             captures: std::sync::Mutex::new(EditRequesterCaptures {
                 last_stderr: None,
                 last_exit_code: None,
@@ -1358,6 +1395,7 @@ impl EditRequester for WorkflowEditRequester {
         let ctx = backend::StepContext {
             sandbox: self.sandbox,
             apply_edits: self.apply_edits,
+            tools: self.tools.as_deref(),
             timeout: Some(self.timeout_duration),
             ..backend::StepContext::from_prompt(
                 &fix_prompt,
@@ -2175,6 +2213,7 @@ impl WorkflowRunner {
 
 
                                 let model_override = model_override.clone();
+                                let step_tools = step.tools.clone();
 
                                 handles.push(tokio::spawn(async move {
                                     let backend_config = match cfg.backends.get(&bn) {
@@ -2193,6 +2232,7 @@ impl WorkflowRunner {
                                     let ctx = backend::StepContext {
                                         sandbox: step_sandbox,
                                         apply_edits: step_apply_edits,
+                                        tools: step_tools.as_deref(),
                                         timeout: Some(timeout_for_backend),
                                         ..backend::StepContext::from_prompt(
                                             &prompt,
@@ -2304,7 +2344,11 @@ impl WorkflowRunner {
                                     if let Some(synth_config) = config.backends.get(synth_backend_name) {
                                         let retry_policy = backend::get_retry_policy(synth_config, &config.defaults);
                                         if let Ok(synth_backend) = backend::create_backend(synth_backend_name, synth_config, retry_policy) {
-                                        let ctx = step_context(step, &config, synth_backend_name, &synth_prompt, &cwd);
+                                        // Synthesis only merges the responses, which are model output.
+                                        let ctx = backend::StepContext {
+                                            tools: Some(&[]),
+                                            ..step_context(step, &config, synth_backend_name, &synth_prompt, &cwd)
+                                        };
                                         let synth_timeout = ctx.timeout.expect("step_context always sets timeout");
                                         match tokio::time::timeout(synth_timeout, synth_backend.query(ctx)).await {
                                                 Ok(Ok(qo)) => {
@@ -2564,6 +2608,7 @@ impl WorkflowRunner {
                                             fix_retries,
                                             step_sandbox,
                                             step_apply_edits,
+                                            step.tools.clone(),
                                         );
                                         let outcome = retry_loop
                                             .execute(
@@ -4321,6 +4366,7 @@ line2"}"#;
                 min_deps_success: None,
                 timeout: None,
                 consensus: None,
+                tools: None,
                 sandbox: None,
                 validate: None,
             },
@@ -4344,6 +4390,7 @@ line2"}"#;
                 min_deps_success: None,
                 timeout: None,
                 consensus: None,
+                tools: None,
                 sandbox: None,
                 validate: None,
             },
@@ -4391,6 +4438,7 @@ line2"}"#;
             timeout: None,
             sandbox: None,
             consensus: None,
+            tools: None,
             validate: None,
         }];
 
@@ -4439,6 +4487,7 @@ line2"}"#;
                 min_deps_success: None,
                 timeout: None,
                 consensus: None,
+                tools: None,
                 sandbox: None,
                 validate: None,
             },
@@ -4462,6 +4511,7 @@ line2"}"#;
                 min_deps_success: None,
                 timeout: None,
                 consensus: None,
+                tools: None,
                 sandbox: None,
                 validate: None,
             },
@@ -7430,6 +7480,7 @@ prompt = "p"
             timeout: Some(std::time::Duration::from_secs(30)),
             sandbox: None,
             consensus: None,
+            tools: None,
             validate: None,
         };
         let config = Config::default();
@@ -7466,6 +7517,7 @@ prompt = "p"
             timeout: None,
             sandbox: None,
             consensus: None,
+            tools: None,
             validate: None,
         };
         let config = Config::default();
@@ -7582,6 +7634,7 @@ prompt = "p"
                 timeout: None,
                 sandbox: None,
                 consensus: None,
+                tools: None,
                 validate: None,
             }],
             continue_on_error: false,
@@ -7595,5 +7648,118 @@ prompt = "p"
             vec!["Codex step 's1' requires '--ephemeral' which is unavailable in v0.118.0 (requires >= 0.119.0)"]
         );
         assert!(wf.validate().is_ok());
+    }
+
+    // --- claude tool restriction ---
+
+    /// Runs `toml` against the mock `claude` and returns each query's `--tools`.
+    async fn tools_of_run(toml: &str) -> Vec<String> {
+        let (mock, config) = crate::engine::mock_claude::config().await;
+        let workflow: Workflow = toml::from_str(toml).expect("workflow");
+        let cwd = tempfile::tempdir().expect("cwd");
+        let runner = WorkflowRunner::new(config, cwd.path().to_path_buf(), vec![]);
+        runner.run(&workflow).await.expect("run");
+        mock.tools_seen()
+    }
+
+    #[tokio::test]
+    async fn test_step_tools_reach_single_backend_step() {
+        let seen = tools_of_run(
+            r#"
+name = "t"
+[[steps]]
+name = "a"
+backend = "claude"
+prompt = "x"
+tools = ["Bash"]
+"#,
+        )
+        .await;
+        assert_eq!(seen, ["Bash"]);
+    }
+
+    #[tokio::test]
+    async fn test_step_tools_reach_for_each_iterations() {
+        let seen = tools_of_run(
+            r#"
+name = "t"
+[[steps]]
+name = "a"
+backend = "claude"
+prompt = "{{ item }}"
+for_each = '["one", "two"]'
+tools = []
+"#,
+        )
+        .await;
+        assert_eq!(seen, ["", ""]);
+    }
+
+    #[tokio::test]
+    async fn test_multi_backend_gets_step_tools_but_synthesis_and_validator_get_none() {
+        let seen = tools_of_run(
+            r#"
+name = "t"
+[[steps]]
+name = "a"
+backends = ["claude", "claude"]
+prompt = "x"
+tools = ["Bash"]
+[steps.validate]
+backend = "claude"
+prompt = "{{ output }}"
+mode = "lenient"
+"#,
+        )
+        .await;
+        assert_eq!(seen, ["Bash", "Bash", "", ""]);
+    }
+
+    #[tokio::test]
+    async fn test_step_tools_reach_fix_retries() {
+        let seen = tools_of_run(
+            r#"
+name = "t"
+continue_on_error = true
+[[steps]]
+name = "a"
+backend = "claude"
+prompt = "x"
+tools = ["Edit"]
+apply_edits = true
+verify = "exit 1"
+fix_retries = 1
+"#,
+        )
+        .await;
+        assert_eq!(seen, ["Edit", "Edit"]);
+    }
+
+    #[test]
+    fn test_tools_names_are_validated() {
+        let load = |tools: &str| {
+            let workflow: Workflow = toml::from_str(&format!(
+                "name = \"t\"\n[[steps]]\nname = \"a\"\nbackend = \"claude\"\nprompt = \"x\"\ntools = {tools}\n"
+            ))
+            .expect("parse");
+            workflow.validate()
+        };
+        for ok in [
+            r#"[]"#,
+            r#"["default"]"#,
+            r#"["Read", "Grep", "NotYetKnown2"]"#,
+        ] {
+            assert!(load(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            r#"[""]"#,
+            r#"["Read,Bash"]"#,
+            r#"["Bash(git:*)"]"#,
+            r#"["--strict"]"#,
+            r#"["default", "Read"]"#,
+        ] {
+            let err = load(bad).expect_err(bad).to_string();
+            assert!(err.contains("tools"), "{err}");
+        }
     }
 }
