@@ -3,7 +3,7 @@ title: Run lok claude steps without tools by default
 task_type: specification
 workflow:
   current_phase: pr
-  status: in_progress
+  status: checkpoint
 phases:
   discovery: { status: skipped, skip_reason: "Specification task", approved: true }
   design: { status: skipped, reason: "Specification task - using /spec instead" }
@@ -32,6 +32,12 @@ phases:
     pr_url: "https://github.com/maxkulish/lok/pull/147"
     pr_number: 147
     ci_passed: false
+    ci_note: "only shell gates (macos) fails: SC2337 in scripts/bump-homebrew-formula.sh, untouched here and failing the same way on 2026-12-13"
+    bot_review_wait_completed: true
+    bot_review_wait_completed_at: "2026-12-20T11:40:00Z"
+    reviews_addressed: true
+    bot_rereview_head_sha: "none"
+    bot_rereview_at: "2026-12-20T11:40:00Z"
   complete: { status: pending }
 history:
   - timestamp: "2026-12-20T00:00:00Z"
@@ -69,3 +75,7 @@ history:
     action: pr_created
     phase: pr
     details: "PR #147 created"
+  - timestamp: "2026-12-20T11:40:00Z"
+    action: bot_review_wait_completed
+    phase: pr
+    details: No review bot commented on or reviewed any of the last 10 pull requests or this one.
