@@ -18,7 +18,7 @@ TAG="${1:-}"
 REPO="maxkulish/lok"
 TAP="maxkulish/homebrew-tap"
 
-if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+if ! grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$TAG"; then
     echo "Error: usage: $0 vX.Y.Z (final release tags only, no -rc)" >&2
     exit 1
 fi
@@ -43,7 +43,7 @@ SHA_MAC_INTEL="$(sha_for x86_64-apple-darwin)"
 SHA_LINUX_ARM="$(sha_for aarch64-unknown-linux-gnu)"
 SHA_LINUX_INTEL="$(sha_for x86_64-unknown-linux-gnu)"
 
-if gh pr list -R "$TAP" --head "$BRANCH" --state open --json number --jq '.[].number' | grep -q .; then
+if [ -n "$(gh pr list -R "$TAP" --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
     echo "Open PR for $BRANCH already exists on $TAP; nothing to do."
     exit 0
 fi
