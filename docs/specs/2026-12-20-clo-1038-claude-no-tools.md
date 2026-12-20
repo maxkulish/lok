@@ -62,7 +62,7 @@ fails if the file is missing.
 - [x] AC6: lok's own `pre-pr-validation` writes the diff to
       `.lok/local/pre-pr.diff`, and the fallback reviewer and the synthesis step
       read that file, so neither needs `Bash`. A file has no argument size limit.
-- [ ] AC7: rs-wisper's `spec-review` and `pre-pr-validation` finish with both
+- [x] AC7: rs-wisper's `spec-review` and `pre-pr-validation` finish with both
       reviewers when run with the new build. Every `claude` call in the run,
       validators and synthesis included, exits 0. A green step is not enough:
       these validators use `on_error = "pass"`, which reports a failed `claude`
@@ -75,9 +75,10 @@ fails if the file is missing.
       stands alone. Another value fails the workflow at load. lok passes names
       it does not know to the CLI.
 
-AC7 stays open. The second reviewer in both rs-wisper workflows is a Gemini
-step, which was replaced by a stub in the test run, so only one real reviewer
-ran. See "Verification results".
+AC7 was run with a substitute model. The second reviewer step in both rs-wisper
+workflows selects Gemini, so the throwaway clones ran it with
+`ollama-cloud/glm-5.3` through `opencode`. The rest of each workflow was
+unchanged. See "Verification results".
 
 **Verification method**: unit tests with a mock `claude` script that records its
 argv (AC1, AC3, AC4, AC5); real `claude` runs in a scratch git repository (AC2,
@@ -148,6 +149,7 @@ AC4); `lok run` in a throwaway clone of rs-wisper (AC7).
 | 7a | multi-backend step with `tools` | `claude` gets them, other backends ignore them | `cargo test` |
 | 7b | `spawn` agent call and planning call | `default`, and lok's default | `cargo test` |
 | 7c | `tools` parsed from TOML; invalid and mixed values | parsed; load error | `cargo test` |
+| 7d | a `codex` backend beside `claude` in a step with `tools` | `codex` argv has no `--tools`; `claude` gets the list | `cargo test` |
 | 7d | reserved `args` in the user config | `lok` exits with the message | `cargo test` |
 | 7e | `pre-pr-validation` diff step | `.lok/local/pre-pr.diff` holds the diff | throwaway clone |
 | 8 | full gate | pass | `cargo fmt --check && cargo clippy -- -D warnings && cargo test` |
@@ -166,7 +168,7 @@ AC4); `lok run` in a throwaway clone of rs-wisper (AC7).
 | lok `pre-pr-validation` with Codex forced to fail (AC6) | fallback and synthesis read `.lok/local/pre-pr.diff`; all `claude` calls exit 0 |
 | `design-draft` (AC8) | design file written with `--tools Read,Grep,Glob,Write` |
 | `diff` step in a repository without `main` | `lok` exits 1 before any reviewer starts |
-| rs-wisper `spec-review` and `pre-pr-validation` (AC7) | both finish; 8 `claude` calls exit 0, no `error_passthrough`; the Gemini leg was a stub, and Codex in `pre-pr-validation` saw an empty diff |
+| rs-wisper `spec-review` and `pre-pr-validation` (AC7) | both finish with Codex and `glm-5.3` reporting OK; `pre-pr-validation` reviewed a diff of 9 files and 1,512 inserted lines; 6 `claude` calls (3 per workflow) exit 0, no `error_passthrough` |
 
 ## Effects and follow-ups
 

@@ -26,13 +26,13 @@ phases:
     codex_report: docs/reviews/clo-1038-codex-validation.md
     validation_synthesis_report: docs/reviews/clo-1038-validation-synthesis.md
     validation_synthesis_verdict: PASS_WITH_NOTES
-    open_criteria: ["AC7: no real second reviewer"]
+    open_criteria: []
   pr:
     status: in_progress
     pr_url: "https://github.com/maxkulish/lok/pull/147"
     pr_number: 147
     ci_passed: false
-    ci_note: "only shell gates (macos) fails: SC2337 in scripts/bump-homebrew-formula.sh, untouched here and failing the same way on 2026-12-13"
+    ci_note: "only shell gates (macos) fails: SC2337 in scripts/bump-homebrew-formula.sh, untouched here and failing the same way on 2026-12-13; fixed separately in PR #148"
     bot_review_wait_completed: true
     bot_review_wait_completed_at: "2026-12-20T11:40:00Z"
     reviews_addressed: true
@@ -79,3 +79,7 @@ history:
     action: bot_review_wait_completed
     phase: pr
     details: No review bot commented on or reviewed any of the last 10 pull requests or this one.
+  - timestamp: "2026-12-20T12:40:00Z"
+    action: review_addressed
+    phase: pr
+    details: "External review: AC7 rerun with Codex and glm-5.3 on a non-empty diff, non-Claude backend test added, shellcheck fix opened as PR #148"
