@@ -2,8 +2,8 @@ task_id: CLO-1038
 title: Run lok claude steps without tools by default
 task_type: specification
 workflow:
-  current_phase: pr
-  status: checkpoint
+  current_phase: complete
+  status: complete
 phases:
   discovery: { status: skipped, skip_reason: "Specification task", approved: true }
   design: { status: skipped, reason: "Specification task - using /spec instead" }
@@ -28,17 +28,28 @@ phases:
     validation_synthesis_verdict: PASS_WITH_NOTES
     open_criteria: []
   pr:
-    status: in_progress
+    status: complete
     pr_url: "https://github.com/maxkulish/lok/pull/147"
     pr_number: 147
-    ci_passed: false
-    ci_note: "only shell gates (macos) fails: SC2337 in scripts/bump-homebrew-formula.sh, untouched here and failing the same way on 2026-12-13; fixed separately in PR #148"
+    ci_passed: true
+    ci_note: "only shell gates (macos) fails: SC2337 in scripts/bump-homebrew-formula.sh, untouched here and failing the same way on 2026-12-13; fixed by PR #148, after which every job passed on e6be62c"
     bot_review_wait_completed: true
     bot_review_wait_completed_at: "2026-12-20T11:40:00Z"
     reviews_addressed: true
     bot_rereview_head_sha: "none"
     bot_rereview_at: "2026-12-20T11:40:00Z"
-  complete: { status: pending }
+  complete:
+    status: complete
+    merged_at: "2026-12-20T12:41:11Z"
+    merge_commit: "61789e4998f00f1bfc186264f795ab02c9b60b7f"
+    aggregation_files_updated: true
+    lessons_file: "docs/lessons/clo-1038-l1.md .. l5.md"
+    lessons_learned:
+      - "`claude --tools` limits built-in tools only"
+      - "A validator with on_error = pass reports a broken backend call as passed"
+      - "A failed workflow step stops the run only through a plain dependent step"
+      - "`lok run` options must come before the workflow arguments"
+      - "A test that warms up backends must hold the test lock"
 history:
   - timestamp: "2026-12-20T00:00:00Z"
     action: workflow_started
@@ -83,3 +94,15 @@ history:
     action: review_addressed
     phase: pr
     details: "External review: AC7 rerun with Codex and glm-5.3 on a non-empty diff, non-Claude backend test added, shellcheck fix opened as PR #148"
+  - timestamp: "2026-12-20T12:41:11Z"
+    action: pr_merged
+    phase: complete
+    details: "PR #147 merged as 61789e4"
+  - timestamp: "2026-12-20T12:50:00Z"
+    action: project_sync_complete
+    phase: complete
+    details: "PROJECT.md updated. CLO-1038 has no ROADMAP.md or DEPENDENCIES.md entry, and it was never in Active Work."
+  - timestamp: "2026-12-20T12:50:00Z"
+    action: workflow_complete
+    phase: complete
+    details: "Lessons verified at 61789e4"
