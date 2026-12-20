@@ -43,6 +43,8 @@ phases:
     merged_at: "2026-12-20T12:41:11Z"
     merge_commit: "61789e4998f00f1bfc186264f795ab02c9b60b7f"
     aggregation_files_updated: true
+    finalize_pr_url: "https://github.com/maxkulish/lok/pull/149"
+    finalize_pr_number: 149
     lessons_file: "docs/lessons/clo-1038-l1.md .. l5.md"
     lessons_learned:
       - "`claude --tools` limits built-in tools only"
