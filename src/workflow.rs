@@ -7716,6 +7716,52 @@ mode = "lenient"
     }
 
     #[tokio::test]
+    async fn test_non_claude_backend_ignores_step_tools() {
+        let (mock, mut config) = crate::engine::mock_claude::config().await;
+        let cwd = tempfile::tempdir().expect("cwd");
+        let log = cwd.path().join("codex.log");
+        let script = format!(
+            r#"#!/bin/sh
+[ "$1" = "--version" ] && {{ echo "codex-cli 999.0.0"; exit 0; }}
+printf '%s\n' "$*" >> '{}'
+while [ "$1" != "-o" ]; do shift; done
+echo answer > "$2"
+"#,
+            log.display()
+        );
+        let command = crate::backend::write_exec_script(script.as_bytes());
+        let mut codex = Config::default().backends.remove("codex").expect("codex");
+        codex.command = Some(command.to_string_lossy().into_owned());
+        config.backends.insert("codex".to_string(), codex);
+        crate::engine::Engine::warmup_backends(&config)
+            .await
+            .expect("warmup");
+
+        let workflow: Workflow = toml::from_str(
+            r#"
+name = "t"
+[[steps]]
+name = "a"
+backends = ["claude", "codex"]
+prompt = "x"
+tools = ["Bash"]
+"#,
+        )
+        .expect("workflow");
+        let runner = WorkflowRunner::new(config, cwd.path().to_path_buf(), vec![]);
+        runner.run(&workflow).await.expect("run");
+
+        // The `claude` leg, then the synthesis call.
+        assert_eq!(mock.tools_seen(), ["Bash", ""]);
+        let codex_argv = std::fs::read_to_string(&log).expect("codex ran");
+        assert_eq!(codex_argv.lines().count(), 1, "{codex_argv}");
+        assert!(
+            !codex_argv.contains("--tools") && !codex_argv.contains("Bash"),
+            "{codex_argv}"
+        );
+    }
+
+    #[tokio::test]
     async fn test_step_tools_reach_fix_retries() {
         let seen = tools_of_run(
             r#"
