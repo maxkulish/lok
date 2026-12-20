@@ -1,0 +1,59 @@
+task_id: CLO-1038
+title: Run lok claude steps without tools by default
+task_type: specification
+workflow:
+  current_phase: pr
+  status: in_progress
+phases:
+  discovery: { status: skipped, skip_reason: "Specification task", approved: true }
+  design: { status: skipped, reason: "Specification task - using /spec instead" }
+  spec:
+    status: complete
+    spec_file: docs/specs/2026-12-20-clo-1038-claude-no-tools.md
+    approved: true
+    review_ollama: docs/reviews/clo-1038-spec-review-ollama.md
+    review_synthesis: docs/reviews/clo-1038-spec-review-synthesis.md
+    review_verdict: NEEDS_REVISION
+    review_completed: true
+    review_applied: true
+    applied_suggestions: ["round 1: design-draft, diff file, argv order, reserved args, spawn", "round 2: config-load rejection, None semantics, tools grammar, tests, exfiltration note"]
+    flagged_suggestions: []
+    default_tool_set: "Read,Grep,Glob (chosen by Max, departs from the issue text)"
+  implement:
+    status: complete
+    codex_validated: true
+    codex_verdict: FAIL
+    codex_report: docs/reviews/clo-1038-codex-validation.md
+    validation_synthesis_report: docs/reviews/clo-1038-validation-synthesis.md
+    validation_synthesis_verdict: PASS_WITH_NOTES
+    open_criteria: ["AC7: no real second reviewer"]
+  pr: { status: pending }
+  complete: { status: pending }
+history:
+  - timestamp: "2026-12-20T00:00:00Z"
+    action: workflow_started
+    phase: spec
+    details: >
+      Specification task. Linear MCP needs authentication, so the issue text was
+      read from the session that filed it (f1a40654).
+  - timestamp: "2026-12-20T00:00:00Z"
+    action: spec_review_applied
+    phase: spec
+    details: Two review rounds applied. Waiting on the default tool set.
+  - timestamp: "2026-12-20T00:00:00Z"
+    action: spec_approved
+    phase: spec
+    details: >
+      Max chose read-only by default and passed a blind-spot review with three
+      spec corrections (multi-backend context, validator passthrough in AC7,
+      apply_edits in AC2). All three applied.
+  - timestamp: "2026-12-20T00:00:00Z"
+    action: codex_validation_complete
+    phase: implement
+    details: >
+      Codex FAIL, synthesis PASS_WITH_NOTES (binding). One fix round: guard step
+      for a failed diff, one README sentence.
+  - timestamp: "2026-12-20T00:00:00Z"
+    action: implementation_complete
+    phase: implement
+    details: Results are in the spec under "Verification results".
