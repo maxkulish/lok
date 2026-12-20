@@ -27,7 +27,7 @@ phases:
     validation_synthesis_report: docs/reviews/clo-1038-validation-synthesis.md
     validation_synthesis_verdict: PASS_WITH_NOTES
     open_criteria: ["AC7: no real second reviewer"]
-  pr: { status: pending }
+  pr: { status: in_progress }
   complete: { status: pending }
 history:
   - timestamp: "2026-12-20T00:00:00Z"
@@ -57,3 +57,7 @@ history:
     action: implementation_complete
     phase: implement
     details: Results are in the spec under "Verification results".
+  - timestamp: "2026-12-20T00:00:00Z"
+    action: pre_flight_checks_passed
+    phase: pr
+    details: fmt, clippy, clippy --tests and test pass
